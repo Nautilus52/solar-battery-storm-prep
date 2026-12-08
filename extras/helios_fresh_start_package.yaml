@@ -1,0 +1,38 @@
+# =============================================================================
+# Helios fresh start - Home Assistant package
+#
+# Two brand-new energy counters, one per array, built from the Sol-Ark's
+# per-array PV power (measured on the DC side, before the battery). Because
+# they have no history, pointing Helios Forecast at them restarts its learning
+# from a clean slate: no months of export-capped hours telling it your
+# array tops out at ~14 kW.
+#
+# After this loads, in each Helios Forecast entry (Settings > Devices &
+# services > Helios Forecast > Configure):
+#   - Production sensor  -> the matching counter below
+#   - Curtailment signal -> binary_sensor.solar_export_at_cap
+#     (from solar_scorecard_package.yaml)
+# =============================================================================
+
+sensor:
+  - platform: integration
+    name: Ground PV array energy
+    unique_id: helios_ground_pv_array_energy
+    source: sensor.mechanical_room_sol_ark_15k_2p_ground_pv_array_power
+    unit_prefix: k
+    unit_time: h
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 1
+
+  - platform: integration
+    name: Roof PV array energy
+    unique_id: helios_roof_pv_array_energy
+    source: sensor.mechanical_room_sol_ark_15k_2p_roof_pv_array_power
+    unit_prefix: k
+    unit_time: h
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 1

@@ -1,0 +1,13 @@
+{
+  "domain": "solar_battery_manager",
+  "name": "Solar Battery Manager",
+  "codeowners": ["@Nautilus52"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Nautilus52/solar-battery-storm-prep",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Nautilus52/solar-battery-storm-prep/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
