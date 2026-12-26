@@ -1,0 +1,667 @@
+# =============================================================================
+# Solar battery dashboard
+# Works pasted into a dashboard's raw configuration editor, or loaded as a
+# file-based (mode: yaml) dashboard from configuration.yaml.
+# =============================================================================
+title: Solar battery
+views:
+  - title: Solar
+    path: solar
+    icon: mdi:solar-power
+    type: sections
+    max_columns: 4
+    sections:
+
+      # ------------------------------------------------------------------
+      # Helios card (your existing configuration)
+      # ------------------------------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Helios
+            icon: mdi:white-balance-sunny
+          - type: custom:helios-card
+            auto-rotate-enabled: true
+            building-cluster-radius: 100
+            lidar-precision: high
+            display-update-frequency-per-hour: 12
+            solar-radiation-entity: sensor.cockaponset_state_forest_sensors_solar_radiation
+            pv-inverter-max-kw: 18.88
+            cache-id: cmr1a5vn5enyh0o
+            solar-irradiance-entity: sensor.cockaponset_state_forest_sensors_solar_radiation
+            irradiance-unit: kW/m²
+            outdoor-temperature-entity: sensor.cockaponset_state_forest_sensors_temperature
+            wind-speed-entity: sensor.cockaponset_state_forest_sensors_wind_speed
+            show-astro: false
+            display-radius: 500
+            temperature-entity: sensor.cockaponset_state_forest_sensors_temperature
+            humidity-entity: sensor.cockaponset_state_forest_sensors_humidity
+            weather-entity: weather.forecast_cockaponset_state_forest
+            precipitation-entity: sensor.cockaponset_state_forest_sensors_precipitation_rate
+            max-expected-power: 25800
+            battery-sign: inverted
+            degraded-render: true
+            grid_options:
+              columns: full
+              rows: auto
+            chip-battery-visible: false
+            chip-grid-visible: false
+            chip-home-visible: false
+        column_span: 4
+
+      # ------------------------------------------------------------------
+      # 1. Battery manager: what it's doing right now + controls
+      # ------------------------------------------------------------------
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Battery manager
+            icon: mdi:battery-sync
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {%- set on = is_state('switch.solar_battery_manager_battery_automation', 'on') -%}
+              {%- set day = is_state('sun.sun', 'above_horizon') -%}
+              {%- set soc = states('sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge') | float(0) -%}
+              {%- set floor = states('number.mechanical_room_sol_ark_15k_2p_configuration_capacity_point_1') | float(0) -%}
+              {%- set amps = states('number.mechanical_room_sol_ark_15k_2p_configuration_max_charge_current') | float(0) -%}
+              {%- set grid = states('sensor.mechanical_room_sol_ark_15k_2p_grid_power') | float(0) -%}
+              {%- set pv = states('sensor.mechanical_room_sol_ark_15k_2p_combined_pv_power') | float(0) -%}
+              {%- set target = states('number.solar_battery_manager_export_target') | float(9000) -%}
+              {%- set load_est = states('number.solar_battery_manager_daytime_load_estimate') | float(2000) -%}
+              {%- set overflow = states('sensor.solar_battery_manager_overflow_forecast') | float(0) -%}
+              {%- set corr = states('number.solar_battery_manager_forecast_correction') | float(1) -%}
+              {%- set export = [0, -grid] | max -%}
+              {%- set avail = [0, (soc - floor) / 100 * 61.44] | max -%}
+              {%- set tomorrow = now().date() if now().hour < 12 else (now() + timedelta(days=1)).date() -%}
+              {%- set ns = namespace(tot=0) -%}
+              {%- for a in ['sensor.ground_pv_array_power_now', 'sensor.roof_pv_array_power_now'] -%}
+                {%- for b in state_attr(a, 'forecast') or [] -%}
+                  {%- if as_local(as_datetime(b.datetime | string)).date() == tomorrow -%}
+                    {%- set ns.tot = ns.tot + (b.watts | float(0)) * corr * 0.25 / 1000 -%}
+                  {%- endif -%}
+                {%- endfor -%}
+              {%- endfor -%}
+              {%- if is_state('switch.solar_battery_manager_storm_prep', 'on') -%}
+              {%- if is_state('select.mechanical_room_sol_ark_15k_2p_configuration_grid_charge', 'Enabled') -%}
+              ### <ha-icon icon="mdi:weather-lightning-rainy"></ha-icon> Storm prep: charging from the grid
+              Filling the battery to 100% before the weather arrives (now **{{ soc | int }}%**, about {{ ((100 - soc) / 100 * 61.44) | round(1) }} kWh to go).
+              {%- else -%}
+              ### <ha-icon icon="mdi:weather-lightning-rainy"></ha-icon> Storm prep: holding full
+              Battery at **{{ soc | int }}%** and held there until Storm prep is turned off{% if state_attr('binary_sensor.solar_battery_manager_storm_alert', 'alerts') %} (alerts: {{ state_attr('binary_sensor.solar_battery_manager_storm_alert', 'alerts') }}){% endif %}.
+              {%- endif -%}
+              {%- elif not on -%}
+              ### <ha-icon icon="mdi:shield-home"></ha-icon> Backup mode
+              Holding the battery and filling it from solar at full rate. Turn **Solar battery automation** back on to resume.
+              {%- elif day and amps > 1 -%}
+              ### <ha-icon icon="mdi:battery-charging-high"></ha-icon> Soaking up overflow
+              Export is at the target, so surplus solar is going into the battery (charge limit **{{ amps | int }} A**, about {{ (amps * 52 / 1000) | round(1) }} kW).
+              {%- elif day -%}
+              ### <ha-icon icon="mdi:transmission-tower-export"></ha-icon> Exporting
+              Exporting **{{ (export / 1000) | round(1) }} kW** of the {{ (target / 1000) | round(1) }} kW target. The battery opens up only if export reaches the target.
+              {%- elif floor >= 100 -%}
+              ### <ha-icon icon="mdi:battery-lock"></ha-icon> Holding charge tonight
+              Not enough overflow is forecast tomorrow to be worth cycling the battery, so the house runs on the grid tonight.
+              {%- elif soc > floor + 1 -%}
+              ### <ha-icon icon="mdi:home-battery"></ha-icon> Running on battery
+              Discharging down to **{{ floor | int }}%** to make room for tomorrow's overflow. About **{{ avail | round(1) }} kWh** left before the floor.
+              {%- else -%}
+              ### <ha-icon icon="mdi:transmission-tower-import"></ha-icon> At the floor
+              The battery has reached tonight's {{ floor | int }}% floor; the house is on the grid until the sun comes up.
+              {%- endif %}
+
+              | | |
+              |:--|--:|
+              | Battery | **{{ soc | int }}%** (floor {{ floor | int }}%) |
+              | Solar now | {{ (pv / 1000) | round(1) }} kW |
+              | Grid | {% if grid < 0 %}exporting {{ (export / 1000) | round(1) }} kW{% else %}importing {{ (grid / 1000) | round(1) }} kW{% endif %} |
+              | Next solar day forecast | {{ ns.tot | round(0) | int }} kWh{% if corr != 1 %} (Helios × {{ '%.2f' | format(corr) }}){% endif %} |
+              | Overflow forecast (last calculation) | **{{ overflow | round(1) }} kWh** |
+              | Overflow line (export target + load) | {{ ((target + load_est) / 1000) | round(1) }} kW |
+          - type: tile
+            entity: switch.solar_battery_manager_battery_automation
+            name: Automation
+            icon: mdi:battery-sync
+            tap_action:
+              action: toggle
+              confirmation:
+                text: >-
+                  Turn the battery automation on or off? Off = backup mode:
+                  the battery holds its charge and fills from solar.
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: button.solar_battery_manager_recalculate_floor
+            name: Recalculate floor
+            icon: mdi:calculator-variant
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.solar_battery_manager_recalculate_floor
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: switch.solar_battery_manager_storm_prep
+            name: Storm prep
+            icon: mdi:weather-lightning-rainy
+            tap_action:
+              action: toggle
+              confirmation:
+                text: >-
+                  Turn Storm prep on or off? On = charge the battery to 100% from
+                  the grid and hold it full. Off = back to normal.
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: switch.solar_battery_manager_storm_prep_on_advisories
+            name: Also on advisories
+            icon: mdi:weather-windy
+            tap_action:
+              action: toggle
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge
+            name: Battery
+            grid_options:
+              columns: 4
+          - type: tile
+            entity: number.mechanical_room_sol_ark_15k_2p_configuration_capacity_point_1
+            name: Floor
+            icon: mdi:battery-arrow-down-outline
+            grid_options:
+              columns: 4
+          - type: tile
+            entity: number.mechanical_room_sol_ark_15k_2p_configuration_max_charge_current
+            name: Charge limit
+            icon: mdi:current-dc
+            grid_options:
+              columns: 4
+          - type: tile
+            entity: sensor.solar_battery_manager_charge_limit_changes_today
+            name: Charge-limit changes today (typical 40–80)
+            icon: mdi:counter
+            grid_options:
+              columns: full
+          - type: heading
+            heading: Settings
+            heading_style: subtitle
+          - type: tile
+            entity: number.solar_battery_manager_export_target
+            name: Export target
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 6
+              rows: 2
+          - type: tile
+            entity: number.solar_battery_manager_daytime_load_estimate
+            name: Daytime load estimate
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 6
+              rows: 2
+          - type: tile
+            entity: number.solar_battery_manager_forecast_correction
+            name: Forecast correction
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 6
+              rows: 2
+          - type: tile
+            entity: number.solar_battery_manager_overflow_safety_factor
+            name: Overflow safety factor
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 6
+              rows: 2
+          - type: tile
+            entity: number.solar_battery_manager_backup_reserve
+            name: Backup reserve
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 6
+              rows: 2
+          - type: tile
+            entity: sensor.solar_battery_manager_overflow_forecast
+            name: Overflow forecast
+            icon: mdi:solar-power-variant
+            grid_options:
+              columns: 6
+              rows: 2
+
+      # ------------------------------------------------------------------
+      # 2. Forecast: today + tomorrow, 15-minute curve vs. overflow line
+      #    (needs apexcharts-card from HACS)
+      # ------------------------------------------------------------------
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Solar forecast
+            icon: mdi:weather-sunny-alert
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            header:
+              show: true
+              title: Today & tomorrow (kW)
+              show_states: false
+            graph_span: 48h
+            span:
+              start: day
+            now:
+              show: true
+              label: Now
+            update_interval: 5min
+            yaxis:
+              - min: 0
+                decimals: 0
+            apex_config:
+              legend:
+                position: bottom
+              tooltip:
+                x:
+                  format: ddd HH:mm
+            series:
+              - entity: sensor.ground_pv_array_power_now
+                name: Forecast (total × correction)
+                type: area
+                curve: smooth
+                color: "#f5a623"
+                opacity: 0.35
+                stroke_width: 2
+                extend_to: false
+                unit: kW
+                float_precision: 1
+                data_generator: |
+                  const k = (() => { const s = hass.states['number.solar_battery_manager_forecast_correction']; const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? 1 : v; })();
+                  const fc = (id) => (hass.states[id] && hass.states[id].attributes.forecast) || [];
+                  const roof = new Map(fc('sensor.roof_pv_array_power_now')
+                    .map(p => [new Date(p.datetime).getTime(), Number(p.watts) || 0]));
+                  return fc('sensor.ground_pv_array_power_now').map(p => {
+                    const t = new Date(p.datetime).getTime();
+                    return [t, ((Number(p.watts) || 0) + (roof.get(t) || 0)) * k / 1000];
+                  });
+              - entity: sensor.ground_pv_array_power_now
+                name: Ground
+                type: line
+                curve: smooth
+                color: "#e8c547"
+                stroke_width: 1
+                extend_to: false
+                unit: kW
+                float_precision: 1
+                data_generator: |
+                  return (entity.attributes.forecast || [])
+                    .map(p => [new Date(p.datetime).getTime(), (Number(p.watts) || 0) / 1000]);
+              - entity: sensor.roof_pv_array_power_now
+                name: Roof
+                type: line
+                curve: smooth
+                color: "#d96c2c"
+                stroke_width: 1
+                extend_to: false
+                unit: kW
+                float_precision: 1
+                data_generator: |
+                  return (entity.attributes.forecast || [])
+                    .map(p => [new Date(p.datetime).getTime(), (Number(p.watts) || 0) / 1000]);
+              - entity: number.solar_battery_manager_export_target
+                name: Overflow line
+                type: line
+                color: "#e5484d"
+                stroke_width: 2
+                stroke_dash: 6
+                extend_to: false
+                unit: kW
+                float_precision: 1
+                data_generator: |
+                  const n = (id, d) => { const s = hass.states[id]; const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? d : v; };
+                  const c = (n('number.solar_battery_manager_export_target', 9000) + n('number.solar_battery_manager_daytime_load_estimate', 2000)) / 1000;
+                  return [[start.getTime(), c], [end.getTime(), c]];
+              - entity: sensor.mechanical_room_sol_ark_15k_2p_combined_pv_power
+                name: Actual solar
+                type: line
+                curve: smooth
+                color: "#3b82f6"
+                stroke_width: 2
+                extend_to: now
+                unit: kW
+                float_precision: 1
+                transform: "return x / 1000;"
+                group_by:
+                  func: avg
+                  duration: 15min
+
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            header:
+              show: true
+              title: 7-day outlook (kWh)
+              show_states: false
+            graph_span: 7d
+            span:
+              start: day
+            update_interval: 30min
+            yaxis:
+              - min: 0
+                max: ~125
+                decimals: 0
+                apex_config:
+                  tickAmount: 5
+            apex_config:
+              legend:
+                position: bottom
+              xaxis:
+                labels:
+                  format: ddd
+              plotOptions:
+                bar:
+                  columnWidth: 70%
+            series:
+              - entity: sensor.ground_pv_array_power_now
+                name: Production forecast
+                type: column
+                color: "#f5a623"
+                unit: kWh
+                float_precision: 0
+                show:
+                  datalabels: true
+                data_generator: |
+                  const fc = (id) => (hass.states[id] && hass.states[id].attributes.forecast) || [];
+                  const roof = new Map(fc('sensor.roof_pv_array_power_now')
+                    .map(p => [new Date(p.datetime).getTime(), Number(p.watts) || 0]));
+                  const days = {};
+                  for (const p of fc('sensor.ground_pv_array_power_now')) {
+                    const d = new Date(p.datetime);
+                    const w = ((Number(p.watts) || 0) + (roof.get(d.getTime()) || 0)) * (() => { const s = hass.states['number.solar_battery_manager_forecast_correction']; const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? 1 : v; })();
+                    const k = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).getTime();
+                    days[k] = (days[k] || 0) + w * 0.25 / 1000;
+                  }
+                  return Object.entries(days).map(([k, v]) => [Number(k), Math.round(v)]).sort((a, b) => a[0] - b[0]);
+              - entity: sensor.roof_pv_array_power_now
+                name: Overflow
+                type: column
+                color: "#e5484d"
+                unit: kWh
+                float_precision: 0
+                show:
+                  datalabels: true
+                data_generator: |
+                  const fc = (id) => (hass.states[id] && hass.states[id].attributes.forecast) || [];
+                  const n = (id, d) => { const s = hass.states[id]; const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? d : v; };
+                  const ceil = n('number.solar_battery_manager_export_target', 9000) + n('number.solar_battery_manager_daytime_load_estimate', 2000);
+                  const roof = new Map(fc('sensor.roof_pv_array_power_now')
+                    .map(p => [new Date(p.datetime).getTime(), Number(p.watts) || 0]));
+                  const days = {};
+                  for (const p of fc('sensor.ground_pv_array_power_now')) {
+                    const d = new Date(p.datetime);
+                    const w = ((Number(p.watts) || 0) + (roof.get(d.getTime()) || 0)) * (() => { const s = hass.states['number.solar_battery_manager_forecast_correction']; const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? 1 : v; })();
+                    const k = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).getTime();
+                    days[k] = (days[k] || 0) + Math.max(0, w - ceil) * 0.25 / 1000;
+                  }
+                  return Object.entries(days).map(([k, v]) => [Number(k), Math.round(v)]).sort((a, b) => a[0] - b[0]);
+
+      # ------------------------------------------------------------------
+      # 3. How it's working: last 24 hours
+      # ------------------------------------------------------------------
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: How it's working (last 24 h)
+            icon: mdi:chart-timeline-variant
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: 12
+            header:
+              show: true
+              title: Solar vs. export (kW)
+              show_states: false
+            graph_span: 24h
+            update_interval: 1min
+            yaxis:
+              - decimals: 0
+            apex_config:
+              legend:
+                position: bottom
+            series:
+              - entity: sensor.mechanical_room_sol_ark_15k_2p_combined_pv_power
+                name: Solar
+                type: area
+                color: "#f5a623"
+                opacity: 0.3
+                stroke_width: 2
+                unit: kW
+                float_precision: 1
+                transform: "return x / 1000;"
+                group_by:
+                  func: avg
+                  duration: 5min
+              - entity: sensor.mechanical_room_sol_ark_15k_2p_grid_power
+                name: Export (+) / import (−)
+                type: line
+                color: "#8b5cf6"
+                stroke_width: 2
+                unit: kW
+                float_precision: 1
+                transform: "return -x / 1000;"
+                group_by:
+                  func: avg
+                  duration: 5min
+              - entity: sensor.solar_battery_manager_grid_power_2_min_average
+                name: Export (2-min avg, what the automation sees)
+                type: line
+                color: "#22c55e"
+                stroke_width: 1
+                unit: kW
+                float_precision: 1
+                transform: "return -x / 1000;"
+                group_by:
+                  func: avg
+                  duration: 2min
+              - entity: number.solar_battery_manager_export_target
+                name: Export target
+                type: line
+                curve: stepline
+                color: "#e5484d"
+                stroke_width: 1
+                stroke_dash: 6
+                unit: kW
+                float_precision: 1
+                transform: "return x / 1000;"
+                extend_to: now
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: 12
+            header:
+              show: true
+              title: Battery decisions
+              show_states: false
+            graph_span: 24h
+            update_interval: 1min
+            yaxis:
+              - id: pct
+                min: 0
+                max: 100
+                decimals: 0
+                apex_config:
+                  title:
+                    text: "%"
+              - id: amps
+                opposite: true
+                min: 0
+                max: 275
+                decimals: 0
+                apex_config:
+                  title:
+                    text: A
+            apex_config:
+              legend:
+                position: bottom
+            series:
+              - entity: sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge
+                name: State of charge
+                yaxis_id: pct
+                type: area
+                color: "#14b8a6"
+                opacity: 0.3
+                stroke_width: 2
+                unit: "%"
+                float_precision: 0
+                group_by:
+                  func: avg
+                  duration: 5min
+              - entity: number.mechanical_room_sol_ark_15k_2p_configuration_capacity_point_1
+                name: Discharge floor
+                yaxis_id: pct
+                type: line
+                curve: stepline
+                color: "#64748b"
+                stroke_width: 2
+                stroke_dash: 4
+                unit: "%"
+                extend_to: now
+              - entity: number.mechanical_room_sol_ark_15k_2p_configuration_max_charge_current
+                name: Charge limit
+                yaxis_id: amps
+                type: line
+                curve: stepline
+                color: "#ec4899"
+                stroke_width: 2
+                unit: A
+                extend_to: now
+
+      # ------------------------------------------------------------------
+      # 4. Is it paying off? Daily battery cycling over two weeks
+      #    (built-in card; low = how far it discharged, high = how full it got)
+      # ------------------------------------------------------------------
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: Daily battery cycling
+            icon: mdi:battery-heart-variant
+          - type: statistics-graph
+            title: Daily low and high state of charge (14 days)
+            entities:
+              - entity: sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge
+                name: Battery
+            stat_types:
+              - min
+              - max
+            period: day
+            days_to_show: 14
+            chart_type: line
+            grid_options:
+              columns: full
+
+      # ------------------------------------------------------------------
+      # 5. Daily scorecard (needs solar_scorecard_package.yaml)
+      # ------------------------------------------------------------------
+      - type: grid
+        column_span: 4
+        cards:
+          - type: heading
+            heading: Daily scorecard
+            icon: mdi:clipboard-check-outline
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {%- macro v(e, d='—') -%}{{ states(e) if has_value(e) else d }}{%- endmacro -%}
+              {%- set vd = 'sensor.scorecard_verdict' -%}
+              {%- set full = 'sensor.battery_full_at' -%}
+              ### Last scored day{% if state_attr(vd, 'scored_on') %} ({{ as_datetime(state_attr(vd, 'scored_on') ~ 'T12:00:00').strftime('%a %b %-d') }}){% endif %}
+              **{{ v(vd, 'No day scored yet — the first scorecard is recorded at sunset.') }}**
+
+              {% if state_attr(vd, 'scored_on') -%}
+              | | |
+              |:--|--:|
+              | Solar vs. forecast | {{ state_attr(vd, 'solar_kwh') }} of {{ state_attr(vd, 'forecast_kwh') }} kWh |
+              | Overflow forecast → floor | {{ state_attr(vd, 'overflow_forecast_kwh') }} kWh → {{ state_attr(vd, 'floor_last_night') }}% |
+              | Battery low → high | {{ state_attr(vd, 'battery_low') }}% → {{ state_attr(vd, 'battery_high') }}% |
+              | Time at export cap | {{ state_attr(vd, 'minutes_at_cap') }} min |
+              {%- endif %}
+
+              ### Today so far
+              | | |
+              |:--|--:|
+              | Solar vs. forecast so far | {{ states('sensor.solar_production_today') | float(0) | round(1) }} of {{ v('sensor.solar_forecast_so_far') }} kWh ({{ v('sensor.solar_vs_forecast_today') }}%) |
+              | Full-day forecast | {{ v('sensor.solar_forecast_today') }} kWh |
+              | Overflow forecast → floor | {{ v('sensor.overflow_forecast_for_today') }} kWh → {{ v('sensor.discharge_floor_last_night') }}% |
+              | Battery low → high | {{ v('sensor.battery_morning_low') }}% → {{ v('sensor.battery_daytime_high') }}% |
+              | Battery full at | {{ as_timestamp(states(full)) | timestamp_custom('%H:%M') if has_value(full) else 'not yet' }} |
+              | Time at export cap | {{ (states('sensor.hours_at_export_cap_today') | float(0) * 60) | round(0) | int }} min |
+          - type: statistics-graph
+            title: Solar vs. forecast (%)
+            entities:
+              - entity: sensor.scorecard_solar_vs_forecast
+                name: Solar vs. forecast
+            stat_types:
+              - mean
+            period: day
+            days_to_show: 14
+            chart_type: bar
+            min_y_axis: 0
+            hide_legend: true
+            grid_options:
+              columns: 6
+          - type: statistics-graph
+            title: Overflow forecast vs. battery recharged (kWh)
+            entities:
+              - entity: sensor.scorecard_overflow_forecast
+                name: Forecast overflow
+              - entity: sensor.scorecard_battery_recharged
+                name: Battery recharged
+            stat_types:
+              - mean
+            period: day
+            days_to_show: 14
+            chart_type: bar
+            min_y_axis: 0
+            grid_options:
+              columns: 6
+          - type: statistics-graph
+            title: Time at export cap (h) — want ≈ 0
+            entities:
+              - entity: sensor.scorecard_hours_at_export_cap
+                name: Hours at cap
+            stat_types:
+              - mean
+            period: day
+            days_to_show: 14
+            chart_type: bar
+            min_y_axis: 0
+            hide_legend: true
+            grid_options:
+              columns: 6
+          - type: statistics-graph
+            title: Battery full at (hour of day) — want mid/late afternoon
+            entities:
+              - entity: sensor.scorecard_battery_full_hour
+                name: Full at
+            stat_types:
+              - mean
+            period: day
+            days_to_show: 14
+            chart_type: bar
+            min_y_axis: 10
+            max_y_axis: 18
+            hide_legend: true
+            grid_options:
+              columns: 6

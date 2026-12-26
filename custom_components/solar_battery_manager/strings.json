@@ -1,0 +1,85 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Solar Battery Manager",
+        "description": "Pick the entities from your inverter, battery and Helios Forecast. Your original installation's entities are pre-filled where found.",
+        "data": {
+          "soc_entity": "Battery state of charge",
+          "grid_power_entity": "Grid power",
+          "pv_power_entity": "Total solar power",
+          "charge_current_entity": "Max charge current",
+          "capacity_point_entities": "Discharge floor (capacity points)",
+          "forecast_entities": "Helios Forecast power sensors",
+          "grid_charge_entity": "Grid charge setting",
+          "nws_alerts_entity": "NWS alerts sensor",
+          "battery_kwh": "Battery capacity",
+          "export_cap_w": "Export limit",
+          "max_amps": "Maximum charge current",
+          "battery_volts": "Nominal battery voltage"
+        },
+        "data_description": {
+          "soc_entity": "Battery charge sensor in %.",
+          "grid_power_entity": "Grid power sensor in W: positive when importing, negative when exporting.",
+          "pv_power_entity": "Combined PV power sensor in W.",
+          "charge_current_entity": "The inverter's max battery charge current setting (number, A).",
+          "capacity_point_entities": "All time-of-use capacity points; they are always set together.",
+          "forecast_entities": "Each array's Helios Forecast 'Power now' sensor (it carries the 15-minute forecast).",
+          "grid_charge_entity": "The inverter's grid charge Enabled/Disabled select. Needed for storm prep to charge from the grid.",
+          "nws_alerts_entity": "Optional: the NWS Alerts sensor that starts storm prep automatically.",
+          "battery_kwh": "Usable battery capacity in kWh.",
+          "export_cap_w": "The utility export limit set on the inverter, in W.",
+          "max_amps": "Highest charge current the automation may set, in A.",
+          "battery_volts": "Used to convert watts to amps."
+        }
+      }
+    },
+    "error": {
+      "need_one": "Pick at least one entity.",
+      "no_forecast_attribute": "One of these sensors has no 'forecast' attribute. Pick each array's Helios Forecast 'Power now' sensor."
+    },
+    "abort": {
+      "already_configured": "Solar Battery Manager is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Solar Battery Manager",
+        "description": "Change the entities this integration uses.",
+        "data": {
+          "soc_entity": "Battery state of charge",
+          "grid_power_entity": "Grid power",
+          "pv_power_entity": "Total solar power",
+          "charge_current_entity": "Max charge current",
+          "capacity_point_entities": "Discharge floor (capacity points)",
+          "forecast_entities": "Helios Forecast power sensors",
+          "grid_charge_entity": "Grid charge setting",
+          "nws_alerts_entity": "NWS alerts sensor",
+          "battery_kwh": "Battery capacity",
+          "export_cap_w": "Export limit",
+          "max_amps": "Maximum charge current",
+          "battery_volts": "Nominal battery voltage"
+        },
+        "data_description": {
+          "soc_entity": "Battery charge sensor in %.",
+          "grid_power_entity": "Grid power sensor in W: positive when importing, negative when exporting.",
+          "pv_power_entity": "Combined PV power sensor in W.",
+          "charge_current_entity": "The inverter's max battery charge current setting (number, A).",
+          "capacity_point_entities": "All time-of-use capacity points; they are always set together.",
+          "forecast_entities": "Each array's Helios Forecast 'Power now' sensor (it carries the 15-minute forecast).",
+          "grid_charge_entity": "The inverter's grid charge Enabled/Disabled select. Needed for storm prep to charge from the grid.",
+          "nws_alerts_entity": "Optional: the NWS Alerts sensor that starts storm prep automatically.",
+          "battery_kwh": "Usable battery capacity in kWh.",
+          "export_cap_w": "The utility export limit set on the inverter, in W.",
+          "max_amps": "Highest charge current the automation may set, in A.",
+          "battery_volts": "Used to convert watts to amps."
+        }
+      }
+    },
+    "error": {
+      "need_one": "Pick at least one entity.",
+      "no_forecast_attribute": "One of these sensors has no 'forecast' attribute. Pick each array's Helios Forecast 'Power now' sensor."
+    }
+  }
+}

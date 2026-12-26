@@ -1,0 +1,302 @@
+# =============================================================================
+# Solar scorecard - Home Assistant package
+#
+# Grades the Solar Battery Manager integration once a day so tuning is a
+# glance, not a chart-reading exercise. Needs the integration installed; drop
+# this file into your packages directory and restart Home Assistant. It keeps
+# the same sensor names as the YAML-package version, so history carries over.
+#
+# Live "today so far" sensors update all day. At sunset (+10 min) a scorecard
+# is recorded: solar vs. forecast, overflow forecast vs. what the battery
+# actually soaked up, time spent pinned at the export cap, when the battery
+# filled, and a plain-language tuning verdict.
+#
+# The first day is partial (the solar energy counter starts when this loads).
+#
+# Bonus: binary_sensor.solar_export_at_cap is also the "curtailment signal"
+# Helios Forecast asks for. Point both Helios entries at it (Settings >
+# Devices & services > Helios Forecast > Configure) so clipped hours don't
+# teach the forecast to under-predict.
+# =============================================================================
+
+# ---- Solar energy counter (from the Sol-Ark's combined PV power) -----------
+sensor:
+  - platform: integration
+    name: Solar production total
+    unique_id: solar_production_total
+    source: sensor.mechanical_room_sol_ark_15k_2p_combined_pv_power
+    unit_prefix: k
+    unit_time: h
+    round: 2
+    method: left
+    max_sub_interval:
+      minutes: 1
+
+  # Minutes/hours today with export pinned at the 10 kW cap (= clipping)
+  - platform: history_stats
+    name: Hours at export cap today
+    unique_id: hours_at_export_cap_today
+    entity_id: binary_sensor.solar_export_at_cap
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"
+
+utility_meter:
+  solar_production_daily:
+    name: Solar production today
+    unique_id: solar_production_daily
+    source: sensor.solar_production_total
+    cycle: daily
+
+template:
+  # ---- Live sensors -----------------------------------------------------------
+  - binary_sensor:
+      - name: Solar export at cap
+        unique_id: solar_export_at_cap
+        icon: mdi:transmission-tower-export
+        availability: "{{ has_value('sensor.mechanical_room_sol_ark_15k_2p_grid_power') }}"
+        state: "{{ states('sensor.mechanical_room_sol_ark_15k_2p_grid_power') | float(0) <= -9600 }}"
+        delay_on: "00:01:00"
+        delay_off: "00:01:00"
+
+    sensor:
+      - name: Solar forecast today
+        unique_id: solar_forecast_today
+        unit_of_measurement: kWh
+        icon: mdi:solar-power-variant
+        availability: >-
+          {{ has_value('sensor.ground_pv_array_energy_day_1')
+             and has_value('sensor.roof_pv_array_energy_day_1') }}
+        # Helios energy_day_1 = today (verified 19 Oct), x Forecast correction
+        state: >-
+          {{ ((states('sensor.ground_pv_array_energy_day_1') | float(0)
+               + states('sensor.roof_pv_array_energy_day_1') | float(0))
+               * states('number.solar_battery_manager_forecast_correction') | float(1)) | round(1) }}
+
+      - name: Solar forecast so far
+        unique_id: solar_forecast_so_far
+        unit_of_measurement: kWh
+        icon: mdi:solar-power-variant-outline
+        # Sum of today's 15-minute forecast buckets that have already ended
+        state: >-
+          {%- set t0 = now() -%}
+          {%- set ns = namespace(kwh=0) -%}
+          {%- for a in ['sensor.ground_pv_array_power_now', 'sensor.roof_pv_array_power_now'] -%}
+            {%- for b in state_attr(a, 'forecast') or [] -%}
+              {%- set t = as_local(as_datetime(b.datetime | string)) -%}
+              {%- if t.date() == t0.date() and t + timedelta(minutes=15) <= t0 -%}
+                {%- set ns.kwh = ns.kwh + (b.watts | float(0)) * 0.25 / 1000 -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ (ns.kwh * states('number.solar_battery_manager_forecast_correction') | float(1)) | round(1) }}
+
+      - name: Solar vs forecast today
+        unique_id: solar_vs_forecast_today
+        unit_of_measurement: "%"
+        icon: mdi:percent-circle-outline
+        state: >-
+          {%- set f = states('sensor.solar_forecast_so_far') | float(0) -%}
+          {%- if f >= 1 -%}
+            {{ (states('sensor.solar_production_today') | float(0) / f * 100) | round(0) }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+
+  # ---- Battery tracking through the day ----------------------------------------
+  - triggers:
+      - trigger: state
+        entity_id: sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge
+        not_to: [unknown, unavailable]
+        id: soc
+      - trigger: time
+        at: "00:00:00"
+        id: reset
+    sensor:
+      # Lowest charge before 11:00 = how far it actually discharged overnight
+      - name: Battery morning low
+        unique_id: battery_morning_low
+        unit_of_measurement: "%"
+        icon: mdi:battery-arrow-down
+        state: >-
+          {%- set e = 'sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge' -%}
+          {%- if trigger.id == 'reset' -%}
+            {{ states(e) | float(0) if has_value(e) else none }}
+          {%- elif has_value(e) and now().hour < 11 -%}
+            {{ [this.state | float(101), states(e) | float(0)] | min }}
+          {%- else -%}
+            {{ this.state | float(0) if this.state | is_number else none }}
+          {%- endif -%}
+
+      # Highest charge from 11:00 to sunset = how full the overflow got it
+      - name: Battery daytime high
+        unique_id: battery_daytime_high
+        unit_of_measurement: "%"
+        icon: mdi:battery-arrow-up
+        state: >-
+          {%- set e = 'sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge' -%}
+          {%- if trigger.id == 'reset' -%}
+            {{ none }}
+          {%- elif has_value(e) and now().hour >= 11 and is_state('sun.sun', 'above_horizon') -%}
+            {{ [this.state | float(-1), states(e) | float(0)] | max }}
+          {%- else -%}
+            {{ this.state | float(0) if this.state | is_number else none }}
+          {%- endif -%}
+
+      # First time today the battery reached full in daylight
+      - name: Battery full at
+        unique_id: battery_full_at
+        device_class: timestamp
+        icon: mdi:battery-check
+        state: >-
+          {%- set e = 'sensor.mechanical_room_pytes_v5_battery_bank_battery_state_of_charge' -%}
+          {%- if trigger.id == 'reset' -%}
+            {{ none }}
+          {%- elif this.state not in ['unknown', 'unavailable', '', None] -%}
+            {{ this.state }}
+          {%- elif states(e) | float(0) >= 98.5 and is_state('sun.sun', 'above_horizon') -%}
+            {{ now().isoformat() }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+
+  # ---- Morning snapshot of last night's plan -------------------------------------
+  - triggers:
+      - trigger: sun
+        event: sunrise
+    sensor:
+      - name: Overflow forecast for today
+        unique_id: overflow_forecast_for_today
+        unit_of_measurement: kWh
+        icon: mdi:solar-power-variant
+        state: "{{ states('sensor.solar_battery_manager_overflow_forecast') | float(0) }}"
+      - name: Discharge floor last night
+        unique_id: discharge_floor_last_night
+        unit_of_measurement: "%"
+        icon: mdi:battery-arrow-down-outline
+        state: "{{ states('number.mechanical_room_sol_ark_15k_2p_configuration_capacity_point_1') | float(0) }}"
+
+  # ---- Daily scorecard, recorded at sunset -----------------------------------
+  # Numbers clear at midnight so each day's long-term statistic holds only
+  # that day's score (that's what makes the 14-day bar charts line up).
+  - triggers:
+      - trigger: sun
+        event: sunset
+        offset: "00:10:00"
+        id: record
+      - trigger: time
+        at: "00:00:00"
+        id: reset
+    sensor:
+      - name: Scorecard solar vs forecast
+        unique_id: scorecard_solar_vs_forecast
+        unit_of_measurement: "%"
+        state_class: measurement
+        icon: mdi:percent-circle
+        state: >-
+          {%- set f = states('sensor.solar_forecast_today') | float(0) -%}
+          {%- if trigger.id == 'record' and f > 0 -%}
+            {{ (states('sensor.solar_production_today') | float(0) / f * 100) | round(0) }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+
+      - name: Scorecard overflow forecast
+        unique_id: scorecard_overflow_forecast
+        unit_of_measurement: kWh
+        state_class: measurement
+        icon: mdi:solar-power-variant
+        state: >-
+          {{ states('sensor.overflow_forecast_for_today') | float(0)
+             if trigger.id == 'record' and has_value('sensor.overflow_forecast_for_today') else none }}
+
+      - name: Scorecard battery recharged
+        unique_id: scorecard_battery_recharged
+        unit_of_measurement: kWh
+        state_class: measurement
+        icon: mdi:battery-charging
+        state: >-
+          {%- set lo, hi = 'sensor.battery_morning_low', 'sensor.battery_daytime_high' -%}
+          {%- if trigger.id == 'record' and has_value(lo) and has_value(hi) -%}
+            {{ ([0, states(hi) | float(0) - states(lo) | float(0)] | max * 61.44 / 100) | round(1) }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+
+      - name: Scorecard hours at export cap
+        unique_id: scorecard_hours_at_export_cap
+        unit_of_measurement: h
+        state_class: measurement
+        icon: mdi:transmission-tower-export
+        state: >-
+          {{ states('sensor.hours_at_export_cap_today') | float(0) | round(2)
+             if trigger.id == 'record' else none }}
+
+      - name: Scorecard battery full hour
+        unique_id: scorecard_battery_full_hour
+        unit_of_measurement: h
+        state_class: measurement
+        icon: mdi:battery-clock
+        state: >-
+          {%- if trigger.id == 'record' and has_value('sensor.battery_full_at') -%}
+            {%- set t = as_local(as_datetime(states('sensor.battery_full_at'))) -%}
+            {{ (t.hour + t.minute / 60) | round(2) }}
+          {%- else -%}
+            {{ none }}
+          {%- endif -%}
+
+  # Plain-language verdict: kept until the next sunset (not cleared at midnight)
+  - triggers:
+      - trigger: sun
+        event: sunset
+        offset: "00:10:00"
+    sensor:
+      - name: Scorecard verdict
+        unique_id: scorecard_verdict
+        icon: mdi:clipboard-check-outline
+        state: >-
+          {%- set f = states('sensor.solar_forecast_today') | float(0) -%}
+          {%- set pct = (states('sensor.solar_production_today') | float(0) / f * 100) if f > 0 else 0 -%}
+          {%- set cap = states('sensor.hours_at_export_cap_today') | float(0) -%}
+          {%- set hi = states('sensor.battery_daytime_high') | float(0) -%}
+          {%- set ofc = states('sensor.overflow_forecast_for_today') | float(0) -%}
+          {%- set lo = states('sensor.battery_morning_low') | float(0) -%}
+          {%- set flr = states('sensor.discharge_floor_last_night') | float(0) -%}
+          {%- set rsv = states('number.solar_battery_manager_backup_reserve') | float(20) -%}
+          {%- set sf = states('number.solar_battery_manager_overflow_safety_factor') | float(2) -%}
+          {%- set full = has_value('sensor.battery_full_at') -%}
+          {%- set full_t = as_local(as_datetime(states('sensor.battery_full_at'))).strftime('%H:%M') if full else '' -%}
+          {%- set corr = states('number.solar_battery_manager_forecast_correction') | float(1) -%}
+          {%- set suggest = ((corr * pct / 100) / 0.05) | round(0, 'ceil') * 0.05 -%}
+          {%- if is_state('switch.solar_battery_manager_storm_prep', 'on') -%}
+            Storm prep day, not scored: the battery was held full for the weather.
+          {%- elif pct < 85 -%}
+            Not a tuning day: solar was {{ pct | round(0) | int }}% of forecast (clouds or a forecast miss).
+          {%- elif hi >= 98.5 and cap >= 0.5 and lo > flr + 5 -%}
+            Out of room, but not the plan's fault: overnight use only took the battery to {{ lo | round(0) | int }}% (floor was {{ flr | round(0) | int }}%), then it filled at {{ full_t or 'start of day' }} and clipped {{ (cap * 60) | round(0) | int }} min. More room means shifting loads (water heater, dryer, PHEV) into sunny afternoons.
+          {%- elif hi >= 98.5 and cap >= 0.5 and flr <= rsv + 1 -%}
+            Bigger than the battery: it went down to the {{ flr | round(0) | int }}% reserve and still filled at {{ full_t or 'start of day' }}, then clipped {{ (cap * 60) | round(0) | int }} min. Only a lower Backup reserve or daytime loads (water heater, dryer, PHEV) can catch more.
+          {%- elif hi >= 98.5 and cap >= 0.5 and pct >= 105 -%}
+            Forecast ran low: solar beat the forecast by {{ (pct - 100) | round(0) | int }}% even with {{ (cap * 60) | round(0) | int }} min clipped after the battery filled at {{ full_t or 'start of day' }}. Raise Forecast correction to at least {{ '%.2f' | format([suggest, 2.0] | min) }}.
+          {%- elif hi >= 98.5 and cap >= 0.5 -%}
+            Under-reserved: the {{ flr | round(0) | int }}% floor left too little room, so the battery filled at {{ full_t or 'start of day' }} and clipped {{ (cap * 60) | round(0) | int }} min. Raise Overflow safety factor to {{ '%.1f' | format([sf + 0.3, 3.0] | min) }}; a deeper floor costs only overnight backup charge.
+          {%- elif hi < 98.5 and pct < 97 -%}
+            Clouds trimmed the overflow: solar was {{ pct | round(0) | int }}% of forecast, so less of the day ran above the export target than planned and the battery reached {{ hi | round(0) | int }}%. Nothing to tune.
+          {%- elif hi < 98.5 and cap >= 0.5 -%}
+            Too slow: export sat at the cap {{ (cap * 60) | round(0) | int }} min while the battery had room. Raise pinned_step_a in the battery manager.
+          {%- elif hi < 90 and ofc > 3 -%}
+            Room to spare: the battery only refilled to {{ hi | round(0) | int }}%. That costs nothing (it only charges from overflow); lower Overflow safety factor only if you want more charge held overnight.
+          {%- else -%}
+            On target: battery reached {{ hi | round(0) | int }}%{{ (' at ' ~ full_t) if full_t else '' }} with {{ (cap * 60) | round(0) | int }} min at the cap.
+          {%- endif -%}
+        attributes:
+          scored_on: "{{ now().date().isoformat() }}"
+          solar_kwh: "{{ states('sensor.solar_production_today') | float(0) | round(1) }}"
+          forecast_kwh: "{{ states('sensor.solar_forecast_today') | float(0) | round(1) }}"
+          overflow_forecast_kwh: "{{ states('sensor.overflow_forecast_for_today') | float(0) | round(1) }}"
+          forecast_correction: "{{ states('number.solar_battery_manager_forecast_correction') | float(1) }}"
+          floor_last_night: "{{ states('sensor.discharge_floor_last_night') | float(0) | int }}"
+          battery_low: "{{ states('sensor.battery_morning_low') | float(0) | int }}"
+          battery_high: "{{ states('sensor.battery_daytime_high') | float(0) | int }}"
+          minutes_at_cap: "{{ (states('sensor.hours_at_export_cap_today') | float(0) * 60) | round(0) | int }}"
