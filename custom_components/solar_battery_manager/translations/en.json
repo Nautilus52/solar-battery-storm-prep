@@ -32,6 +32,34 @@
           "max_amps": "Highest charge current the automation may set, in A.",
           "battery_volts": "Used to convert watts to amps."
         }
+      },
+      "outage": {
+        "title": "Outage mode",
+        "description": "Optional. Pick what to hold back while the grid is down. Leave a field empty to skip it; without a grid voltage sensor, outages are not detected.",
+        "data": {
+          "grid_voltage_entity": "Grid voltage",
+          "load_power_entity": "House load",
+          "battery_power_entity": "Battery power",
+          "outage_pause_automations": "Automations to pause",
+          "outage_thermostats": "Thermostats",
+          "outage_aux_power_entities": "Backup heat power",
+          "outage_humidifier": "Humidifier",
+          "outage_car_charger": "Car charging",
+          "outage_low_battery_switches": "Switches to turn off on low battery",
+          "outage_notify_script": "Notification script"
+        },
+        "data_description": {
+          "grid_voltage_entity": "Below 50 V for 10 seconds starts outage mode; above 200 V for 10 minutes ends it.",
+          "load_power_entity": "Total house load in W.",
+          "battery_power_entity": "Battery power in W: negative when discharging.",
+          "outage_pause_automations": "Turned off during an outage. Only the ones that were on are turned back on afterwards.",
+          "outage_thermostats": "Heat increases are limited, and the heat is backed off if backup heat starts or the load gets too high.",
+          "outage_aux_power_entities": "Power sensors that only read above 100 W while electric backup heat is running.",
+          "outage_humidifier": "Held at its lowest setting.",
+          "outage_car_charger": "Switch that starts and stops charging. Only used on spare solar during an outage.",
+          "outage_low_battery_switches": "Turned off when the battery runs low, and back on once it recovers.",
+          "outage_notify_script": "Optional script that is run with 'title' and 'message'."
+        }
       }
     },
     "error": {
@@ -45,6 +73,13 @@
   "options": {
     "step": {
       "init": {
+        "title": "Solar Battery Manager",
+        "menu_options": {
+          "battery": "Inverter, battery and forecast",
+          "outage": "Outage mode"
+        }
+      },
+      "battery": {
         "title": "Solar Battery Manager",
         "description": "Change the entities this integration uses.",
         "data": {
@@ -74,6 +109,34 @@
           "export_cap_w": "The utility export limit set on the inverter, in W.",
           "max_amps": "Highest charge current the automation may set, in A.",
           "battery_volts": "Used to convert watts to amps."
+        }
+      },
+      "outage": {
+        "title": "Outage mode",
+        "description": "Optional. Pick what to hold back while the grid is down. Leave a field empty to skip it; without a grid voltage sensor, outages are not detected.",
+        "data": {
+          "grid_voltage_entity": "Grid voltage",
+          "load_power_entity": "House load",
+          "battery_power_entity": "Battery power",
+          "outage_pause_automations": "Automations to pause",
+          "outage_thermostats": "Thermostats",
+          "outage_aux_power_entities": "Backup heat power",
+          "outage_humidifier": "Humidifier",
+          "outage_car_charger": "Car charging",
+          "outage_low_battery_switches": "Switches to turn off on low battery",
+          "outage_notify_script": "Notification script"
+        },
+        "data_description": {
+          "grid_voltage_entity": "Below 50 V for 10 seconds starts outage mode; above 200 V for 10 minutes ends it.",
+          "load_power_entity": "Total house load in W.",
+          "battery_power_entity": "Battery power in W: negative when discharging.",
+          "outage_pause_automations": "Turned off during an outage. Only the ones that were on are turned back on afterwards.",
+          "outage_thermostats": "Heat increases are limited, and the heat is backed off if backup heat starts or the load gets too high.",
+          "outage_aux_power_entities": "Power sensors that only read above 100 W while electric backup heat is running.",
+          "outage_humidifier": "Held at its lowest setting.",
+          "outage_car_charger": "Switch that starts and stops charging. Only used on spare solar during an outage.",
+          "outage_low_battery_switches": "Turned off when the battery runs low, and back on once it recovers.",
+          "outage_notify_script": "Optional script that is run with 'title' and 'message'."
         }
       }
     },

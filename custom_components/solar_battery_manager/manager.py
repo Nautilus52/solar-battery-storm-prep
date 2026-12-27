@@ -69,6 +69,7 @@ from .logic import (
     overflow_kwh,
     storm_check,
 )
+from .outage import OutageController
 
 _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
@@ -137,7 +138,9 @@ class SolarBatteryManager:
             "storm_started_at": None,
             "alert_last_seen": None,
             "storm_auto_started": False,
+            "automation_before_storm": True,
         }
+        self.outage = OutageController(self, cfg)
 
         self._avg = TimeWeightedAverage(AVERAGE_WINDOW_S)
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -156,6 +159,9 @@ class SolarBatteryManager:
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: dict(self.persist), 1)
+
+    async def async_save_now(self) -> None:
+        await self._store.async_save(dict(self.persist))
 
     async def async_start(self) -> None:
         """Start listeners and timers (called after the entities have restored)."""
@@ -184,11 +190,16 @@ class SolarBatteryManager:
         @callback
         def _at_started(_hass: HomeAssistant) -> None:
             self._started = True
-            hass.async_create_task(self.async_storm_check())
+            hass.async_create_task(self._async_after_start())
 
         self._unsubs.append(async_at_started(hass, _at_started))
 
+    async def _async_after_start(self) -> None:
+        await self.outage.async_start()
+        await self.async_storm_check()
+
     async def async_stop(self) -> None:
+        await self.outage.async_stop()
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -308,6 +319,8 @@ class SolarBatteryManager:
                 return
             self.automation_on = True
             self._notify()
+            if self.outage.active:
+                return                                  # takes over when the grid is back
             await self._set_charge(MIN_AMPS)
             await self.async_recalculate("resume")
         else:
@@ -323,7 +336,7 @@ class SolarBatteryManager:
 
         trigger: "sunset" or "time" (scheduled runs), "button" or "resume".
         """
-        if not self.automation_on or self.storm_prep_on:
+        if not self.automation_on or self.storm_prep_on or self.outage.active:
             return
         now_local = dt_util.now()
         day = next_solar_day(now_local)
@@ -418,6 +431,8 @@ class SolarBatteryManager:
     async def async_daytime_step(self) -> None:
         if not self.automation_on or self.storm_prep_on or not is_up(self.hass):
             return
+        if self.outage.active or self._num(self.grid_entity) is None:
+            return                                      # zero export means nothing here
         if self._daytime_lock.locked():
             return
         async with self._daytime_lock:
@@ -455,6 +470,7 @@ class SolarBatteryManager:
             self.storm_prep_on = True
             self.persist["storm_started_at"] = now_ts
             self.persist["storm_auto_started"] = auto
+            self.persist["automation_before_storm"] = self.automation_on
             self._save()
             self._notify()
             await self._storm_start()
@@ -474,7 +490,8 @@ class SolarBatteryManager:
         soc = self.soc
         if soc < 100:
             await self._set_charge(self.max_amps)
-            await self._set_grid_charge(True)
+            if not self.outage.active:                  # else the 5-minute check does it later
+                await self._set_grid_charge(True)
             msg = (
                 f"Charging the battery to 100% at full rate, solar first and the grid for "
                 f"the rest (now {int(soc)}%), then holding it full."
@@ -489,11 +506,19 @@ class SolarBatteryManager:
 
     async def _storm_stop(self) -> None:
         await self._set_grid_charge(False)
-        await self.async_set_automation(True)           # resume: re-plans the floor
-        self._notify_user(
-            N_STORM, "Storm prep off",
-            "Grid charging is off and the Solar battery manager is back in charge.",
-        )
+        if self.persist.get("automation_before_storm", True):
+            await self.async_set_automation(True)       # resume: re-plans the floor
+            state = "the Solar battery manager is back in charge"
+        else:
+            state = "the Solar battery manager stays off, as it was before"
+        self._notify_user(N_STORM, "Storm prep off", f"Grid charging is off and {state}.")
+
+    async def async_after_outage(self) -> None:
+        """Grid is back for good: pick up where things were left."""
+        if self.storm_prep_on:
+            await self.async_storm_check()
+        elif self.automation_on:
+            await self.async_recalculate("resume")
 
     @callback
     def _on_soc_change(self, event: Event[EventStateChangedData]) -> None:
@@ -516,6 +541,8 @@ class SolarBatteryManager:
             if self.alert_active:
                 self.persist["alert_last_seen"] = now_ts
                 self._save()
+            if self.outage.active:
+                return                                  # nothing to charge from
             gc_enabled = self.grid_charge_enabled
             act = storm_check(
                 StormInputs(
@@ -620,6 +647,8 @@ class SolarBatteryManager:
     # ------------------------------------------------------------------ status
     @property
     def status(self) -> str:
+        if self.outage.active:
+            return "Outage mode (test)" if self.outage.test_on else "Outage mode"
         if self.storm_prep_on:
             return "Storm prep: charging from grid" if self.grid_charge_enabled else "Storm prep: holding full"
         if not self.automation_on:

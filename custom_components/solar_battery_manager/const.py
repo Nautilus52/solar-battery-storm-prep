@@ -15,6 +15,18 @@ CONF_FORECASTS = "forecast_entities"
 CONF_GRID_CHARGE = "grid_charge_entity"
 CONF_NWS = "nws_alerts_entity"
 
+# ---- Config entry keys (outage mode, all optional) ------------------------------
+CONF_GRID_VOLTAGE = "grid_voltage_entity"
+CONF_LOAD_POWER = "load_power_entity"
+CONF_BATTERY_POWER = "battery_power_entity"
+CONF_PAUSE_AUTOMATIONS = "outage_pause_automations"
+CONF_THERMOSTATS = "outage_thermostats"
+CONF_AUX_POWER = "outage_aux_power_entities"
+CONF_HUMIDIFIER = "outage_humidifier"
+CONF_CAR_CHARGER = "outage_car_charger"
+CONF_LOW_BATTERY_SWITCHES = "outage_low_battery_switches"
+CONF_NOTIFY_SCRIPT = "outage_notify_script"
+
 # ---- Config entry keys (system numbers) ----------------------------------------
 CONF_BATTERY_KWH = "battery_kwh"
 CONF_EXPORT_CAP = "export_cap_w"
@@ -32,6 +44,11 @@ SETTING_LOAD_ESTIMATE = "daytime_load_estimate"
 SETTING_CORRECTION = "forecast_correction"
 SETTING_SAFETY_FACTOR = "overflow_safety_factor"
 SETTING_RESERVE = "backup_reserve"
+SETTING_OUTAGE_WARN = "outage_warning_power"
+SETTING_OUTAGE_MAX_BATTERY = "outage_battery_power_limit"
+SETTING_OUTAGE_MAX_LOAD = "outage_load_limit"
+SETTING_OUTAGE_HEAT_STEP = "outage_heat_step"
+SETTING_OUTAGE_LOW_BATTERY = "outage_low_battery"
 
 SETTINGS: dict[str, dict] = {
     SETTING_EXPORT_TARGET: {
@@ -53,6 +70,26 @@ SETTINGS: dict[str, dict] = {
     SETTING_RESERVE: {
         "name": "Backup reserve", "min": 10, "max": 80, "step": 5,
         "unit": "%", "default": 20, "icon": "mdi:battery-lock",
+    },
+    SETTING_OUTAGE_WARN: {
+        "name": "Outage warning power", "min": 1000, "max": 50000, "step": 500,
+        "unit": "W", "default": 8000, "icon": "mdi:alert-outline",
+    },
+    SETTING_OUTAGE_MAX_BATTERY: {
+        "name": "Outage battery power limit", "min": 1000, "max": 50000, "step": 500,
+        "unit": "W", "default": 10000, "icon": "mdi:battery-alert",
+    },
+    SETTING_OUTAGE_MAX_LOAD: {
+        "name": "Outage load limit", "min": 1000, "max": 50000, "step": 500,
+        "unit": "W", "default": 13500, "icon": "mdi:home-alert",
+    },
+    SETTING_OUTAGE_HEAT_STEP: {
+        "name": "Outage heat step", "min": 1, "max": 5, "step": 1,
+        "unit": "°", "default": 2, "icon": "mdi:thermometer-chevron-up",
+    },
+    SETTING_OUTAGE_LOW_BATTERY: {
+        "name": "Outage low battery", "min": 10, "max": 90, "step": 5,
+        "unit": "%", "default": 50, "icon": "mdi:battery-50",
     },
 }
 
@@ -82,6 +119,28 @@ WATCHDOG_GRACE_MIN = 2          # grid charging left on outside storm prep for t
 DAYTIME_INTERVAL_S = 60
 STORM_CHECK_INTERVAL_S = 300
 
+# ---- Outage mode ----------------------------------------------------------------
+GRID_DOWN_V = 50                # grid voltage below this ...
+GRID_DOWN_S = 10                # ... for this long = outage
+GRID_BACK_V = 200               # grid voltage above this ...
+GRID_BACK_S = 600               # ... for this long without a break = outage over
+OUTAGE_TICK_S = 10
+OUTAGE_CAR_INTERVAL_S = 300
+OUTAGE_RETRY_S = 60
+OUTAGE_NOTIFY_GAP_S = 600       # repeat the same warning at most this often
+OVERLOAD_CONFIRM_S = 5          # over the limit for this long before the heat is cut
+AUX_HEAT_ON_W = 100
+SHED_HEAT_DROP = 2              # degrees below the room, to stop the heating
+SHED_HEAT_MIN_F = 58
+SHED_HEAT_MIN_C = 14
+HUMIDIFIER_FALLBACK_MIN = 15
+CAR_SOC_START = 97
+CAR_SOC_STOP = 90
+CAR_MAX_LOAD_START_W = 6000
+CAR_MAX_LOAD_STOP_W = 9000
+CAR_SUN_START = 15              # degrees above the horizon
+CAR_SUN_STOP = 12
+
 # NWS alert names that start storm prep
 WATCH_ALERTS = [
     "High Wind Watch", "High Wind Warning", "Extreme Wind Warning",
@@ -105,6 +164,9 @@ SUGGESTED = {
     CONF_FORECASTS: ["sensor.ground_pv_array_power_now", "sensor.roof_pv_array_power_now"],
     CONF_GRID_CHARGE: "select.mechanical_room_sol_ark_15k_2p_configuration_grid_charge",
     CONF_NWS: "sensor.nws_alerts_alerts",
+    CONF_GRID_VOLTAGE: "sensor.mechanical_room_sol_ark_15k_2p_grid_voltage",
+    CONF_LOAD_POWER: "sensor.mechanical_room_sol_ark_15k_2p_load_power",
+    CONF_BATTERY_POWER: "sensor.mechanical_room_sol_ark_15k_2p_battery_power",
 }
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"

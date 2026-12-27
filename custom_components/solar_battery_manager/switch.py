@@ -1,4 +1,4 @@
-"""Switches: Battery automation, Storm prep, Storm prep on advisories."""
+"""Switches: Battery automation, Storm prep, Storm prep on advisories, Outage test."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ async def async_setup_entry(
             AutomationSwitch(manager, "battery_automation", "Battery automation"),
             StormPrepSwitch(manager, "storm_prep", "Storm prep"),
             AdvisoriesSwitch(manager, "storm_prep_on_advisories", "Storm prep on advisories"),
+            OutageTestSwitch(manager, "outage_test", "Outage test"),
         ]
     )
 
@@ -101,3 +102,21 @@ class AdvisoriesSwitch(_RestoringSwitch):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.manager.async_set_advisories(False)
+
+
+class OutageTestSwitch(SolarBatteryEntity, SwitchEntity):
+    """Simulate an outage with the grid up. Always off after a restart."""
+
+    _attr_icon = "mdi:test-tube"
+
+    @property
+    def is_on(self) -> bool:
+        return self.manager.outage.test_on
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.manager.outage.async_set_test(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.manager.outage.async_set_test(False)
+        self.async_write_ha_state()

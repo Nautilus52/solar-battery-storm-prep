@@ -6,6 +6,8 @@ A Home Assistant integration that runs a home battery around a utility **export 
 - **During the day**, it steers the inverter's charge current so the battery only soaks up what would otherwise be clipped. Everything else is exported.
 - **Storm prep**: before outage-prone weather (started by hand, or by an [NWS Alerts](https://github.com/finity69x2/nws_alerts) warning), it charges the battery to 100% from the grid and holds it full until the weather passes.
 
+- **Outage mode**: while the grid is down, it keeps the battery charging at full rate, pauses the automations you pick, and holds back loads so the house stays under the inverter's limit.
+
 It was built for a **Sol-Ark 15K-2P** with **Pytes V5°** batteries through **Solar Assistant**. It works with any inverter that exposes the same kinds of Home Assistant entities: a max charge current number, time-of-use capacity-point numbers, and a grid-charge select.
 
 ## Requirements
@@ -57,6 +59,13 @@ All entities sit under one device, **Solar Battery Manager**.
 | `number.solar_battery_manager_forecast_correction` | Multiplies the Helios forecast (default 1.00) |
 | `number.solar_battery_manager_overflow_safety_factor` | Room made overnight = forecast overflow × this (default 2.0) |
 | `number.solar_battery_manager_backup_reserve` | The discharge floor never goes below this (default 20%) |
+| `number.solar_battery_manager_outage_warning_power` | Outage: warn when the battery supplies more than this (default 8,000 W) |
+| `number.solar_battery_manager_outage_battery_power_limit` | Outage: back the heat off above this battery power (default 10,000 W) |
+| `number.solar_battery_manager_outage_load_limit` | Outage: back the heat off above this house load (default 13,500 W) |
+| `number.solar_battery_manager_outage_heat_step` | Outage: how far above room temperature the heat may be set (default 2°) |
+| `number.solar_battery_manager_outage_low_battery` | Outage: turn the low-battery switches off below this (default 50%) |
+| `switch.solar_battery_manager_outage_test` | Simulate an outage with the grid up |
+| `binary_sensor.solar_battery_manager_outage_mode` | On during an outage, until the grid has been back for 10 minutes. Attributes: `started_at`, `paused_automations` |
 | `button.solar_battery_manager_recalculate_floor` | Re-plan the floor now |
 | `sensor.solar_battery_manager_overflow_forecast` | Planned overflow (kWh). Attributes: `floor`, `planned_for`, `last_calculated` |
 | `sensor.solar_battery_manager_status` | Plain-language status: *Exporting*, *Soaking up overflow*, *Running on battery*, *Storm prep: charging from grid*, and so on |
@@ -87,7 +96,19 @@ All entities sit under one device, **Solar Battery Manager**.
 - **It tells you** if the inverter won't accept grid charging, or accepts it but the battery isn't charging.
 - **Outside storm prep,** grid charging is never allowed to stay on.
 
+- **When it ends,** the battery manager goes back to on or off, whichever it was before.
+
 Turning **Battery automation** back on while storm prep is running is refused; turn storm prep off instead.
+
+**Outage mode.** Optional; set it up in the second step of the setup dialog, or later under **Configure → Outage mode**. It starts when grid voltage has been below 50 V for 10 seconds and ends when it has been above 200 V for 10 minutes without a break. What it changed is saved, so it is put back even if Home Assistant restarts mid-outage. While it lasts:
+- **Battery:** the nightly plan, daytime control and storm prep wait, and the charge current is held at the maximum. (Otherwise zero export would cut charging to 1 A.)
+- **Automations to pause** are turned off. Afterwards only the ones that were on are turned back on.
+- **Thermostats:** the heat can be raised only a step above room temperature at a time. If backup heat starts, or the load stays over a limit for 5 seconds, the heat is set below room temperature and stays there until someone raises it.
+- **Humidifier** is held at its lowest setting.
+- **Car charging** runs only when the battery is at least 97%, the sun is well up and the load is low.
+- **Low-battery switches** go off below the low-battery setting and come back on 30% above it.
+
+It can only act as fast as the readings arrive, and only while Home Assistant is running, so it is not a substitute for blocking electric backup heat with a relay or breaker. After an outage the battery manager resumes its normal plan, which only charges from overflow; turn on **Storm prep** to refill the battery from the grid. If you remove the integration during an outage, turn the paused automations back on yourself.
 
 ## Extras
 
