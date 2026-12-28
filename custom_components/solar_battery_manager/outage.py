@@ -340,12 +340,19 @@ class OutageController:
             await self._turn("switch", [self.car_charger], want)
 
     # ----------------------------------------------------------------- heating
+    @staticmethod
+    def _heat_key(st: Any) -> str:
+        """Where the heating setpoint is. Some thermostats use a pair even in heat mode."""
+        if st.state == "heat" and isinstance(st.attributes.get("temperature"), (int, float)):
+            return "temperature"
+        return "target_temp_low"
+
     def _heat_target(self, entity_id: str) -> tuple[str, float, Any] | None:
         """(attribute to set, heat target, state) for a thermostat that is heating."""
         st = self.manager._state(entity_id)
         if st is None or st.state not in ("heat", "heat_cool", "auto"):
             return None
-        key = "temperature" if st.state == "heat" else "target_temp_low"
+        key = self._heat_key(st)
         target = st.attributes.get(key)
         return (key, float(target), st) if isinstance(target, (int, float)) else None
 
@@ -374,7 +381,7 @@ class OutageController:
         old, new = event.data["old_state"], event.data["new_state"]
         if new is None or old is None:
             return
-        key = "temperature" if new.state == "heat" else "target_temp_low"
+        key = self._heat_key(new)
         before, after = old.attributes.get(key), new.attributes.get(key)
         if before == after and old.state == new.state:
             return

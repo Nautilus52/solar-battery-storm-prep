@@ -230,6 +230,18 @@ async def test_heat_limits(hass, freezer):
     assert h.attr(ZONE1) == 62                               # lowering is always fine
 
 
+async def test_heat_mode_with_two_setpoints(hass, freezer):
+    """Thermostats that keep a heating and a cooling setpoint in plain heat mode."""
+    h = await _start(hass, freezer)
+    await h.set(ZONE1, "heat", temperature=None, target_temp_low=74, target_temp_high=78)
+    await _outage(h)
+    assert (h.attr(ZONE1, "target_temp_low"), h.attr(ZONE1, "target_temp_high")) == (69, 78)
+    await h.set(ZONE1, "heat", target_temp_low=73)
+    assert h.attr(ZONE1, "target_temp_low") == 69
+    await h.set(AUX, 4800)
+    assert (h.attr(ZONE1, "target_temp_low"), h.attr(ZONE1, "target_temp_high")) == (65, 78)
+
+
 async def test_aux_heat_already_running_when_the_grid_fails(hass, freezer):
     h = await _start(hass, freezer)
     await h.set(AUX, 4800)
