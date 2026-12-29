@@ -205,8 +205,15 @@ class TimeWeightedAverage:
 # Storm prep
 # ---------------------------------------------------------------------------
 def matching_alerts(alerts_attr: Any, include_advisories: bool) -> list[str]:
-    """Alert names found anywhere in the NWS alert data (any capitalisation)."""
+    """Alerts in effect that count as outage-prone (any capitalisation).
+
+    Goes by each alert's own name. Its description may mention other alerts, so it is
+    searched only when the data has no names.
+    """
     names = WATCH_ALERTS + (ADVISORY_ALERTS if include_advisories else [])
+    if isinstance(alerts_attr, list) and all(isinstance(a, dict) and a.get("Event") for a in alerts_attr):
+        events = {str(a["Event"]).strip().lower() for a in alerts_attr}
+        return [name for name in names if name.lower() in events]
     text = str(alerts_attr or "").lower()
     return [name for name in names if name.lower() in text]
 

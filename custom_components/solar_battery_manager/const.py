@@ -141,6 +141,8 @@ CAR_MAX_LOAD_STOP_W = 9000
 CAR_SUN_START = 15              # degrees above the horizon
 CAR_SUN_STOP = 12
 
+FLOOR_CONFIRM_S = 1800          # check for this long that every time slot took the floor
+
 # NWS alert names that start storm prep
 WATCH_ALERTS = [
     "High Wind Watch", "High Wind Warning", "Extreme Wind Warning",

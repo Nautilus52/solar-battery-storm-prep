@@ -184,6 +184,15 @@ def test_full_day_simulation_writes_and_clipping():
 
 
 # ------------------------------------------------------------------ storm prep
+def test_alert_text_mentioning_another_alert_does_not_count():
+    flood = [{
+        "Event": "Flood Advisory", "Headline": "Flood Advisory issued",
+        "Description": "A Severe Thunderstorm Warning and a Wind Advisory are also in effect nearby.",
+    }]
+    assert matching_alerts(flood, True) == []
+    assert matching_alerts(flood + [{"Event": "High Wind Watch"}], False) == ["High Wind Watch"]
+
+
 def test_matching_alerts():
     data = [{"Event": "Wind Advisory"}, {"Description": "...WINTER STORM WATCH IN EFFECT..."}]
     assert matching_alerts(data, False) == ["Winter Storm Watch"]
