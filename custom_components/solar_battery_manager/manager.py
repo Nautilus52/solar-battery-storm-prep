@@ -37,6 +37,7 @@ from .const import (
     CONF_NWS,
     CONF_PV_POWER,
     CONF_SOC,
+    CONF_TIMER,
     CONF_VOLTS,
     DAYTIME_INTERVAL_S,
     DEFAULT_BATTERY_KWH,
@@ -71,6 +72,7 @@ from .logic import (
     storm_check,
 )
 from .outage import OutageController
+from .timer_watch import TimerWatch
 
 _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
@@ -143,6 +145,7 @@ class SolarBatteryManager:
             "automation_before_storm": True,
         }
         self.outage = OutageController(self, cfg)
+        self.timer_watch = TimerWatch(self, cfg.get(CONF_TIMER) or None, self.outage.battery_entity)
 
         self._avg = TimeWeightedAverage(AVERAGE_WINDOW_S)
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -446,6 +449,7 @@ class SolarBatteryManager:
     @callback
     def _on_daytime_tick(self, _now: datetime) -> None:
         self.hass.async_create_task(self.async_daytime_step())
+        self.hass.async_create_task(self.timer_watch.async_check())
 
     async def async_daytime_step(self) -> None:
         if not self.automation_on or self.storm_prep_on or not is_up(self.hass):

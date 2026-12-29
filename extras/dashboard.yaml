@@ -68,6 +68,7 @@ views:
               {%- set floor = states('number.mechanical_room_sol_ark_15k_2p_configuration_capacity_point_1') | float(0) -%}
               {%- set amps = states('number.mechanical_room_sol_ark_15k_2p_configuration_max_charge_current') | float(0) -%}
               {%- set grid = states('sensor.mechanical_room_sol_ark_15k_2p_grid_power') | float(0) -%}
+              {%- set batt = states('sensor.mechanical_room_sol_ark_15k_2p_battery_power') | float(0) -%}
               {%- set pv = states('sensor.mechanical_room_sol_ark_15k_2p_combined_pv_power') | float(0) -%}
               {%- set target = states('number.solar_battery_manager_export_target') | float(9000) -%}
               {%- set load_est = states('number.solar_battery_manager_daytime_load_estimate') | float(2000) -%}
@@ -104,6 +105,9 @@ views:
               {%- elif floor >= 100 -%}
               ### <ha-icon icon="mdi:battery-lock"></ha-icon> Holding charge tonight
               Not enough overflow is forecast tomorrow to be worth cycling the battery, so the house runs on the grid tonight.
+              {%- elif soc > floor + 1 and grid > 300 and batt > -100 -%}
+              ### <ha-icon icon="mdi:battery-alert"></ha-icon> Battery is idle
+              It should be discharging to **{{ floor | int }}%**, but the grid is running the house. If this lasts more than 20 minutes, turn the inverter's timer off, wait a minute, and turn it back on.
               {%- elif soc > floor + 1 -%}
               ### <ha-icon icon="mdi:home-battery"></ha-icon> Running on battery
               Discharging down to **{{ floor | int }}%** to make room for tomorrow's overflow. About **{{ avail | round(1) }} kWh** left before the floor.

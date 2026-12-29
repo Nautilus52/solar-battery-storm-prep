@@ -3,6 +3,7 @@
 A Home Assistant integration that runs a home battery around a utility **export limit**:
 
 - **Overnight**, it works out from the [Helios Forecast](https://github.com/ReikanYsora/Helios-Forecast) curve how much solar will spill over the export limit tomorrow, and lets the battery discharge just far enough to make room for it.
+  If the battery sits idle above its floor for 15 minutes while the grid runs the house, it switches the inverter's timer off and on again (once a night) and tells you. Pick the timer switch under **Configure → Inverter, battery and forecast**, and *Battery power* under **Outage mode**.
 - **During the day**, it steers the inverter's charge current so the battery only soaks up what would otherwise be clipped. Everything else is exported.
 - **Storm prep**: before outage-prone weather (started by hand, or by an [NWS Alerts](https://github.com/finity69x2/nws_alerts) warning), it charges the battery to 100% from the grid and holds it full until the weather passes.
 

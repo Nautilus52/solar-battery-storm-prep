@@ -32,6 +32,7 @@ from .const import (
     CONF_PV_POWER,
     CONF_SOC,
     CONF_THERMOSTATS,
+    CONF_TIMER,
     CONF_VOLTS,
     DEFAULT_BATTERY_KWH,
     DEFAULT_EXPORT_CAP,
@@ -65,6 +66,7 @@ SCHEMA = vol.Schema(
         vol.Required(CONF_CAPACITY_POINTS): _entity("number", multiple=True),
         vol.Required(CONF_FORECASTS): _entity("sensor", multiple=True),
         vol.Optional(CONF_GRID_CHARGE): _entity("select"),
+        vol.Optional(CONF_TIMER): _entity("switch"),
         vol.Optional(CONF_NWS): _entity("sensor"),
         vol.Required(CONF_BATTERY_KWH): _number(1, 500, 0.01, "kWh"),
         vol.Required(CONF_EXPORT_CAP): _number(0, 50000, 100, "W"),
@@ -185,9 +187,12 @@ class SolarBatteryOptionsFlow(OptionsFlow):
                 return self.async_create_entry(
                     data={**self.config_entry.options, **_complete(SCHEMA, user_input)}
                 )
+        current = self._current
+        if CONF_TIMER not in current and (timer := _suggestions(self.hass).get(CONF_TIMER)):
+            current[CONF_TIMER] = timer                 # new in 0.2.2
         return self.async_show_form(
             step_id="battery",
-            data_schema=self.add_suggested_values_to_schema(SCHEMA, user_input or self._current),
+            data_schema=self.add_suggested_values_to_schema(SCHEMA, user_input or current),
             errors=errors,
         )
 

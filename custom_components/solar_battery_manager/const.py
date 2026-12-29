@@ -15,6 +15,8 @@ CONF_FORECASTS = "forecast_entities"
 CONF_GRID_CHARGE = "grid_charge_entity"
 CONF_NWS = "nws_alerts_entity"
 
+CONF_TIMER = "timer_entity"
+
 # ---- Config entry keys (outage mode, all optional) ------------------------------
 CONF_GRID_VOLTAGE = "grid_voltage_entity"
 CONF_LOAD_POWER = "load_power_entity"
@@ -141,6 +143,12 @@ CAR_MAX_LOAD_STOP_W = 9000
 CAR_SUN_START = 15              # degrees above the horizon
 CAR_SUN_STOP = 12
 
+IDLE_CONFIRM_S = 900           # battery idle for this long at night = the timer needs a reset
+IDLE_BATTERY_W = 100
+IDLE_IMPORT_W = 300
+IDLE_SOC_ABOVE_FLOOR = 3
+TIMER_OFF_S = 60
+TIMER_STUCK_S = 600
 FLOOR_CONFIRM_S = 1800          # check for this long that every time slot took the floor
 
 # NWS alert names that start storm prep
@@ -166,6 +174,7 @@ SUGGESTED = {
     CONF_FORECASTS: ["sensor.ground_pv_array_power_now", "sensor.roof_pv_array_power_now"],
     CONF_GRID_CHARGE: "select.mechanical_room_sol_ark_15k_2p_configuration_grid_charge",
     CONF_NWS: "sensor.nws_alerts_alerts",
+    CONF_TIMER: "switch.mechanical_room_sol_ark_15k_2p_configuration_use_timer",
     CONF_GRID_VOLTAGE: "sensor.mechanical_room_sol_ark_15k_2p_grid_voltage",
     CONF_LOAD_POWER: "sensor.mechanical_room_sol_ark_15k_2p_load_power",
     CONF_BATTERY_POWER: "sensor.mechanical_room_sol_ark_15k_2p_battery_power",
