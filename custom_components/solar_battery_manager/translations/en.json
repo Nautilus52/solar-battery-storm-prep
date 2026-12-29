@@ -16,7 +16,8 @@
           "battery_kwh": "Battery capacity",
           "export_cap_w": "Export limit",
           "max_amps": "Maximum charge current",
-          "battery_volts": "Nominal battery voltage"
+          "battery_volts": "Nominal battery voltage",
+          "timer_entity": "Time-of-use timer"
         },
         "data_description": {
           "soc_entity": "Battery charge sensor in %.",
@@ -30,7 +31,8 @@
           "battery_kwh": "Usable battery capacity in kWh.",
           "export_cap_w": "The utility export limit set on the inverter, in W.",
           "max_amps": "Highest charge current the automation may set, in A.",
-          "battery_volts": "Used to convert watts to amps."
+          "battery_volts": "Used to convert watts to amps.",
+          "timer_entity": "Optional: the switch that turns the inverter's timer (time of use) on. If the battery sits idle at night when it should be running the house, this is switched off and on once. Also needs 'Battery power' under Outage mode."
         }
       },
       "outage": {
@@ -94,7 +96,8 @@
           "battery_kwh": "Battery capacity",
           "export_cap_w": "Export limit",
           "max_amps": "Maximum charge current",
-          "battery_volts": "Nominal battery voltage"
+          "battery_volts": "Nominal battery voltage",
+          "timer_entity": "Time-of-use timer"
         },
         "data_description": {
           "soc_entity": "Battery charge sensor in %.",
@@ -108,7 +111,8 @@
           "battery_kwh": "Usable battery capacity in kWh.",
           "export_cap_w": "The utility export limit set on the inverter, in W.",
           "max_amps": "Highest charge current the automation may set, in A.",
-          "battery_volts": "Used to convert watts to amps."
+          "battery_volts": "Used to convert watts to amps.",
+          "timer_entity": "Optional: the switch that turns the inverter's timer (time of use) on. If the battery sits idle at night when it should be running the house, this is switched off and on once. Also needs 'Battery power' under Outage mode."
         }
       },
       "outage": {

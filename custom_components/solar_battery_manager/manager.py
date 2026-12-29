@@ -37,6 +37,7 @@ from .const import (
     CONF_NWS,
     CONF_PV_POWER,
     CONF_SOC,
+    CONF_TIMER,
     CONF_VOLTS,
     DAYTIME_INTERVAL_S,
     DEFAULT_BATTERY_KWH,
@@ -52,6 +53,7 @@ from .const import (
     SETTING_RESERVE,
     SETTING_SAFETY_FACTOR,
     SETTINGS,
+    FLOOR_CONFIRM_S,
     STORM_ALERT_CLEAR_H,
     STORM_CHECK_INTERVAL_S,
     STORM_FULL_PCT,
@@ -70,6 +72,7 @@ from .logic import (
     storm_check,
 )
 from .outage import OutageController
+from .timer_watch import TimerWatch
 
 _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
@@ -119,6 +122,7 @@ class SolarBatteryManager:
         self.automation_on = False
         self.storm_prep_on = False
         self.storm_on_advisories = False
+        self._floor_sent: float | None = None
 
         # Outputs shown by sensors
         self.overflow: float | None = None
@@ -141,6 +145,7 @@ class SolarBatteryManager:
             "automation_before_storm": True,
         }
         self.outage = OutageController(self, cfg)
+        self.timer_watch = TimerWatch(self, cfg.get(CONF_TIMER) or None, self.outage.battery_entity)
 
         self._avg = TimeWeightedAverage(AVERAGE_WINDOW_S)
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -288,6 +293,23 @@ class SolarBatteryManager:
     async def _set_floor(self, pct: int) -> None:
         await self._set_number(self.capacity_points, pct)
 
+    def _floor_wrong(self, floor: int) -> bool:
+        """True if any time slot is known to have a different floor."""
+        values = [self._num(e) for e in self.capacity_points]
+        return any(v is not None and int(v) != floor for v in values)
+
+    async def _confirm_floor(self) -> None:
+        """Send tonight's floor again if a time slot didn't take it."""
+        if (
+            self._floor_sent is None or self.planned_floor is None or not self.automation_on
+            or self.storm_prep_on or self.outage.active
+            or dt_util.utcnow().timestamp() - self._floor_sent > FLOOR_CONFIRM_S
+        ):
+            return
+        if self._floor_wrong(self.planned_floor):
+            _LOGGER.warning("Not every time slot has the %s%% floor; sending it again", self.planned_floor)
+            await self._set_floor(self.planned_floor)
+
     async def _set_charge(self, amps: int) -> bool:
         return await self._set_number(self.charge_entity, amps)
 
@@ -373,9 +395,9 @@ class SolarBatteryManager:
         self.planned_floor = floor
         self.planned_for = day.isoformat()
         self.last_plan = dt_util.now().isoformat(timespec="seconds")
-        first = self._num(self.capacity_points[0]) if self.capacity_points else None
-        if first is None or int(first) != floor:
+        if self._num(self.capacity_points[0]) is None or self._floor_wrong(floor):
             await self._set_floor(floor)
+        self._floor_sent = dt_util.utcnow().timestamp()
         if park and current_amps != MIN_AMPS:
             await self._set_charge(MIN_AMPS)
         self._notify()
@@ -427,6 +449,7 @@ class SolarBatteryManager:
     @callback
     def _on_daytime_tick(self, _now: datetime) -> None:
         self.hass.async_create_task(self.async_daytime_step())
+        self.hass.async_create_task(self.timer_watch.async_check())
 
     async def async_daytime_step(self) -> None:
         if not self.automation_on or self.storm_prep_on or not is_up(self.hass):
@@ -530,6 +553,7 @@ class SolarBatteryManager:
 
     @callback
     def _on_storm_tick(self, _now: datetime) -> None:
+        self.hass.async_create_task(self._confirm_floor())
         self.hass.async_create_task(self.async_storm_check())
 
     async def async_storm_check(self) -> None:
